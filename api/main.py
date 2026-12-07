@@ -173,7 +173,7 @@ def _serialize(state: Any) -> Dict[str, Any]:
 
 async def _run_graph(action: str, payload: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     from agent.graph import graph
-    from api.tracing import current_call_id
+    from agent.tracing import current_call_id
     
     # Set the ContextVar so any deep LLM calls can pull the call_id
     call_id = str(payload.get("call_id", "unknown_call"))

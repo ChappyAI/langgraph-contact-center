@@ -22,7 +22,7 @@ def get_llm(
     base_url = os.getenv("OPENAI_BASE_URL")
     
     if base_url:
-        from api.tracing import current_call_id
+        from agent.tracing import current_call_id
         call_id = current_call_id.get() or "unknown_call"
         
         return ChatOpenAI(
