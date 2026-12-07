@@ -1,5 +1,7 @@
-import sys
+"""LangGraph conversation node that routes LLM calls via the shared escalation manager."""
+
 import os
+import sys
 
 # Add llm-proxy to path for importing our shared router
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../llm-proxy')))
@@ -12,8 +14,8 @@ router = get_dev_router()
 escalation_manager = ConversationEscalationManager(router)
 
 def conversation_node(state: dict):
-    """
-    LangGraph Node that handles the primary conversation flow.
+    """Handle the primary conversation flow.
+
     It reads the emotional state and conversation history from the LangGraph state,
     and uses the EscalationManager to dynamically route the LLM request.
     """
