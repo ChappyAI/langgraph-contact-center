@@ -103,7 +103,7 @@ async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
 class InvokeRequest(BaseModel):
     """Payload for the /invoke endpoint — one call's worth of state."""
 
-    action: str = Field(default="sentiment", description="sentiment | coaching | summary | qa | lead_score")
+    action: str = Field(default="sentiment", description="sentiment | coaching | summary | qa | lead_score | route")
     transcript: str = Field(default="", max_length=MAX_TRANSCRIPT_CHARS)
     call_id: str = ""
     tenant_id: str = ""

@@ -192,6 +192,34 @@ async def suggest_routing(state: State, runtime: Runtime[Context]) -> Dict[str, 
     }
 
 
+_ACTION_ALIASES = {
+    "sentiment": "sentiment",
+    "coaching": "coaching",
+    "summary": "summary",
+    "qa": "qa",
+    "lead_score": "lead_score",
+    "route": "route",
+    "routing": "route",
+}
+
+
+def normalize_action(action: str | None) -> str | None:
+    """Map a caller-supplied action to a canonical action, or None if unknown.
+
+    Accepts case/whitespace variants and the backend's agent ids
+    (``sentiment-agent``, ``qa-agent``, ``routing-agent``, ...).
+    """
+    key = (action or "").strip().lower().replace("-", "_")
+    if key.endswith("_agent"):
+        key = key[: -len("_agent")]
+    return _ACTION_ALIASES.get(key)
+
+
+async def reject_action(state: State, runtime: Runtime[Context]) -> Dict[str, Any]:
+    """Flag an unsupported action instead of silently running sentiment."""
+    return {"error": f"unsupported action: {state.action!r}"}
+
+
 def route_by_action(state: State) -> str:
     """Route to the correct node based on requested action."""
     action_map = {
@@ -202,16 +230,20 @@ def route_by_action(state: State) -> str:
         "lead_score": "analyze_sentiment",
         "route": "suggest_routing",
     }
-    return action_map.get(state.action, "analyze_sentiment")
+    action = normalize_action(state.action)
+    if action is None:
+        return "reject_action"
+    return action_map[action]
 
 
 def route_after_sentiment(state: State) -> str:
     """Route after sentiment analysis based on original action."""
-    if state.action == "coaching":
+    action = normalize_action(state.action)
+    if action == "coaching":
         return "generate_coaching"
-    elif state.action == "summary":
+    elif action == "summary":
         return "generate_summary"
-    elif state.action == "lead_score":
+    elif action == "lead_score":
         return "score_lead"
     return END
 
@@ -224,6 +256,7 @@ builder.add_node("generate_summary", generate_summary)
 builder.add_node("score_quality", score_quality)
 builder.add_node("score_lead", score_lead)
 builder.add_node("suggest_routing", suggest_routing)
+builder.add_node("reject_action", reject_action)
 
 builder.add_conditional_edges("__start__", route_by_action)
 builder.add_conditional_edges("analyze_sentiment", route_after_sentiment)
@@ -233,5 +266,6 @@ builder.add_edge("generate_summary", END)
 builder.add_edge("score_quality", END)
 builder.add_edge("score_lead", END)
 builder.add_edge("suggest_routing", END)
+builder.add_edge("reject_action", END)
 
 graph = builder.compile(name="Contact Center Agent")
