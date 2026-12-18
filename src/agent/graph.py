@@ -10,6 +10,7 @@ Multi-step agent for contact center operations:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, Dict
@@ -31,6 +32,26 @@ def _llm() -> Any:
     that only verifies the compiled graph is a Pregel instance.
     """
     return get_llm()
+
+
+_FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*\n?(.*?)\n?```$", re.DOTALL)
+
+
+def _parse_json_object(content: Any) -> Dict[str, Any] | None:
+    """Parse an LLM reply as a JSON object, tolerating ```json fences.
+
+    Returns None when the reply is not a JSON object, so callers can fall
+    back to a safe default instead of crashing on a list/string/number.
+    """
+    text = str(content).strip()
+    match = _FENCE_RE.match(text)
+    if match:
+        text = match.group(1).strip()
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 class Context(TypedDict, total=False):
@@ -81,9 +102,8 @@ async def analyze_sentiment(state: State, runtime: Runtime[Context]) -> Dict[str
         f"Transcript: {state.transcript[:4000]}"
     )
 
-    try:
-        result = json.loads(str(response.content))
-    except (json.JSONDecodeError, TypeError):
+    result = _parse_json_object(response.content)
+    if result is None:
         result = {
             "sentiment": "neutral",
             "score": 0.5,
@@ -131,9 +151,8 @@ async def generate_summary(state: State, runtime: Runtime[Context]) -> Dict[str,
         f"Transcript: {state.transcript[:4000]}"
     )
 
-    try:
-        result = json.loads(str(response.content))
-    except (json.JSONDecodeError, TypeError):
+    result = _parse_json_object(response.content)
+    if result is None:
         result = {"synopsis": response.content, "topics": [], "action_items": []}
 
     return {"summary": result}
