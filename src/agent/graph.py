@@ -183,8 +183,15 @@ async def score_quality(state: State, runtime: Runtime[Context]) -> Dict[str, An
 
 async def score_lead(state: State, runtime: Runtime[Context]) -> Dict[str, Any]:
     """Score and qualify lead (rule-based for speed)."""
-    sentiment_score = (state.sentiment or {}).get("score", 0.5)
-    duration_factor = min(state.duration_seconds / 300, 1.0)
+    raw_score = (state.sentiment or {}).get("score", 0.5)
+    try:
+        sentiment_score = float(raw_score)
+    except (TypeError, ValueError):
+        sentiment_score = 0.5
+    if sentiment_score != sentiment_score:  # NaN
+        sentiment_score = 0.5
+    sentiment_score = min(max(sentiment_score, 0.0), 1.0)
+    duration_factor = min(max(state.duration_seconds, 0) / 300, 1.0)
     engagement = sentiment_score * 0.4 + duration_factor * 0.6
     score = int(engagement * 100)
 
