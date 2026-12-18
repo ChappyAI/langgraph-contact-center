@@ -15,7 +15,10 @@ pytestmark = pytest.mark.anyio
         ("0.5", 80),  # LLM returned a numeric string
         (None, 80),  # LLM returned null
         ("high", 80),  # garbage
-        (85, 100),  # LLM used a 0-100 scale -> clamp to 1.0
+        (85, 94),  # LLM used a 0-100 scale -> 0.85*0.4 + 0.6
+        (30, 72),  # 0-100 scale low score stays low
+        (250, 100),  # out of any scale -> clamp to 1.0
+        (float("nan"), 80),  # NaN -> neutral default
         (-1, 60),
     ],
 )

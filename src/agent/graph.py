@@ -190,6 +190,8 @@ async def score_lead(state: State, runtime: Runtime[Context]) -> Dict[str, Any]:
         sentiment_score = 0.5
     if sentiment_score != sentiment_score:  # NaN
         sentiment_score = 0.5
+    if 1.0 < sentiment_score <= 100.0:  # LLM answered on a 0-100 scale
+        sentiment_score /= 100.0
     sentiment_score = min(max(sentiment_score, 0.0), 1.0)
     duration_factor = min(max(state.duration_seconds, 0) / 300, 1.0)
     engagement = sentiment_score * 0.4 + duration_factor * 0.6
