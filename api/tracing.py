@@ -1,4 +1,4 @@
-import os
+"""Tracing helpers for the HTTP API; the call-id ContextVar lives in ``agent.tracing``."""
 
 from agent.tracing import current_call_id
 
