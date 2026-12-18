@@ -12,6 +12,7 @@ Auth: x-api-key header validated against LANG_API_KEY env (skipped if unset for 
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -21,10 +22,10 @@ from typing import Any, Dict
 import logfire
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
-
-load_dotenv()
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+load_dotenv()
 
 logfire.configure(
     token=os.getenv("LOGFIRE_TOKEN"),
@@ -96,14 +97,14 @@ async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("LANG_API_KEY")
     if not expected:
         raise HTTPException(status_code=503, detail="Service not configured: LANG_API_KEY not set")
-    if not x_api_key or x_api_key != expected:
+    if not x_api_key or not hmac.compare_digest(x_api_key.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="invalid or missing x-api-key")
 
 
 class InvokeRequest(BaseModel):
     """Payload for the /invoke endpoint — one call's worth of state."""
 
-    action: str = Field(default="sentiment", description="sentiment | coaching | summary | qa | lead_score")
+    action: str = Field(default="sentiment", description="sentiment | coaching | summary | qa | lead_score | route")
     transcript: str = Field(default="", max_length=MAX_TRANSCRIPT_CHARS)
     call_id: str = ""
     tenant_id: str = ""
@@ -173,7 +174,7 @@ def _serialize(state: Any) -> Dict[str, Any]:
 
 async def _run_graph(action: str, payload: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     from agent.graph import graph
-    from api.tracing import current_call_id
+    from agent.tracing import current_call_id
     
     # Set the ContextVar so any deep LLM calls can pull the call_id
     call_id = str(payload.get("call_id", "unknown_call"))

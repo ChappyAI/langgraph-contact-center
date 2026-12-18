@@ -10,6 +10,7 @@ Multi-step agent for contact center operations:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, Dict
@@ -31,6 +32,26 @@ def _llm() -> Any:
     that only verifies the compiled graph is a Pregel instance.
     """
     return get_llm()
+
+
+_FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*\n?(.*?)\n?```$", re.DOTALL)
+
+
+def _parse_json_object(content: Any) -> Dict[str, Any] | None:
+    """Parse an LLM reply as a JSON object, tolerating ```json fences.
+
+    Returns None when the reply is not a JSON object, so callers can fall
+    back to a safe default instead of crashing on a list/string/number.
+    """
+    text = str(content).strip()
+    match = _FENCE_RE.match(text)
+    if match:
+        text = match.group(1).strip()
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 class Context(TypedDict, total=False):
@@ -81,9 +102,8 @@ async def analyze_sentiment(state: State, runtime: Runtime[Context]) -> Dict[str
         f"Transcript: {state.transcript[:4000]}"
     )
 
-    try:
-        result = json.loads(str(response.content))
-    except (json.JSONDecodeError, TypeError):
+    result = _parse_json_object(response.content)
+    if result is None:
         result = {
             "sentiment": "neutral",
             "score": 0.5,
@@ -131,9 +151,8 @@ async def generate_summary(state: State, runtime: Runtime[Context]) -> Dict[str,
         f"Transcript: {state.transcript[:4000]}"
     )
 
-    try:
-        result = json.loads(str(response.content))
-    except (json.JSONDecodeError, TypeError):
+    result = _parse_json_object(response.content)
+    if result is None:
         result = {"synopsis": response.content, "topics": [], "action_items": []}
 
     return {"summary": result}
@@ -164,8 +183,17 @@ async def score_quality(state: State, runtime: Runtime[Context]) -> Dict[str, An
 
 async def score_lead(state: State, runtime: Runtime[Context]) -> Dict[str, Any]:
     """Score and qualify lead (rule-based for speed)."""
-    sentiment_score = (state.sentiment or {}).get("score", 0.5)
-    duration_factor = min(state.duration_seconds / 300, 1.0)
+    raw_score = (state.sentiment or {}).get("score", 0.5)
+    try:
+        sentiment_score = float(raw_score)
+    except (TypeError, ValueError):
+        sentiment_score = 0.5
+    if sentiment_score != sentiment_score:  # NaN
+        sentiment_score = 0.5
+    if 1.0 < sentiment_score <= 100.0:  # LLM answered on a 0-100 scale
+        sentiment_score /= 100.0
+    sentiment_score = min(max(sentiment_score, 0.0), 1.0)
+    duration_factor = min(max(state.duration_seconds, 0) / 300, 1.0)
     engagement = sentiment_score * 0.4 + duration_factor * 0.6
     score = int(engagement * 100)
 
@@ -192,6 +220,34 @@ async def suggest_routing(state: State, runtime: Runtime[Context]) -> Dict[str, 
     }
 
 
+_ACTION_ALIASES = {
+    "sentiment": "sentiment",
+    "coaching": "coaching",
+    "summary": "summary",
+    "qa": "qa",
+    "lead_score": "lead_score",
+    "route": "route",
+    "routing": "route",
+}
+
+
+def normalize_action(action: str | None) -> str | None:
+    """Map a caller-supplied action to a canonical action, or None if unknown.
+
+    Accepts case/whitespace variants and the backend's agent ids
+    (``sentiment-agent``, ``qa-agent``, ``routing-agent``, ...).
+    """
+    key = (action or "").strip().lower().replace("-", "_")
+    if key.endswith("_agent"):
+        key = key[: -len("_agent")]
+    return _ACTION_ALIASES.get(key)
+
+
+async def reject_action(state: State, runtime: Runtime[Context]) -> Dict[str, Any]:
+    """Flag an unsupported action instead of silently running sentiment."""
+    return {"error": f"unsupported action: {state.action!r}"}
+
+
 def route_by_action(state: State) -> str:
     """Route to the correct node based on requested action."""
     action_map = {
@@ -202,16 +258,20 @@ def route_by_action(state: State) -> str:
         "lead_score": "analyze_sentiment",
         "route": "suggest_routing",
     }
-    return action_map.get(state.action, "analyze_sentiment")
+    action = normalize_action(state.action)
+    if action is None:
+        return "reject_action"
+    return action_map[action]
 
 
 def route_after_sentiment(state: State) -> str:
     """Route after sentiment analysis based on original action."""
-    if state.action == "coaching":
+    action = normalize_action(state.action)
+    if action == "coaching":
         return "generate_coaching"
-    elif state.action == "summary":
+    elif action == "summary":
         return "generate_summary"
-    elif state.action == "lead_score":
+    elif action == "lead_score":
         return "score_lead"
     return END
 
@@ -224,6 +284,7 @@ builder.add_node("generate_summary", generate_summary)
 builder.add_node("score_quality", score_quality)
 builder.add_node("score_lead", score_lead)
 builder.add_node("suggest_routing", suggest_routing)
+builder.add_node("reject_action", reject_action)
 
 builder.add_conditional_edges("__start__", route_by_action)
 builder.add_conditional_edges("analyze_sentiment", route_after_sentiment)
@@ -233,5 +294,6 @@ builder.add_edge("generate_summary", END)
 builder.add_edge("score_quality", END)
 builder.add_edge("score_lead", END)
 builder.add_edge("suggest_routing", END)
+builder.add_edge("reject_action", END)
 
 graph = builder.compile(name="Contact Center Agent")

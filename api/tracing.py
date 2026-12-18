@@ -1,8 +1,7 @@
-import os
-from contextvars import ContextVar
+"""Tracing helpers for the HTTP API; the call-id ContextVar lives in ``agent.tracing``."""
 
-# A ContextVar to keep track of the current call ID for LangSmith tracing
-current_call_id = ContextVar("current_call_id", default=None)
+from agent.tracing import current_call_id
+
 
 def get_tracing_metadata():
     """Build metadata for LangGraph invocations.
