@@ -57,3 +57,27 @@ def test_invoke_unknown_action_returns_ok_false(client: TestClient) -> None:
     assert resp.status_code == 200
     assert body["ok"] is False
     assert "unsupported action" in body["error"]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [None, "", "wrong", "s3cret-extra", "s3cr\u00e9t"],
+)
+def test_invoke_rejects_bad_key_with_401(client: TestClient, key: str | None) -> None:
+    headers = {} if key is None else {"x-api-key": key.encode("latin-1")}
+    resp = client.post("/invoke", json={"action": "qa"}, headers=headers)  # type: ignore[arg-type]
+    assert resp.status_code == 401
+
+
+def test_api_key_check_is_constant_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    main = _load_main(monkeypatch)
+    calls: list[tuple[bytes, bytes]] = []
+
+    def spy(a: bytes, b: bytes) -> bool:
+        calls.append((a, b))
+        return a == b
+
+    monkeypatch.setattr(main.hmac, "compare_digest", spy)
+    resp = TestClient(main.app).post("/invoke", json={"action": "qa"}, headers={"x-api-key": "guess"})
+    assert resp.status_code == 401
+    assert calls == [(b"guess", b"s3cret")]

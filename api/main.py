@@ -12,6 +12,7 @@ Auth: x-api-key header validated against LANG_API_KEY env (skipped if unset for 
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -96,7 +97,7 @@ async def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
     expected = os.getenv("LANG_API_KEY")
     if not expected:
         raise HTTPException(status_code=503, detail="Service not configured: LANG_API_KEY not set")
-    if not x_api_key or x_api_key != expected:
+    if not x_api_key or not hmac.compare_digest(x_api_key.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="invalid or missing x-api-key")
 
 
